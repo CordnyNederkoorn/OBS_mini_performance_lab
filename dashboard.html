@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Performance Lab - Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 1100px; margin: 0 auto; padding: 24px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 20px 0 28px; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 16px; background: #fafafa; }
+    .label { font-size: 14px; color: #555; }
+    .value { font-size: 28px; font-weight: bold; margin-top: 8px; }
+    .chart-wrap { margin: 28px 0; }
+    canvas { background: #fff; border: 1px solid #eee; padding: 8px; }
+    button, a { padding: 10px 14px; border: 1px solid #999; background: #f5f5f5; text-decoration: none; color: black; cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; margin-top: 28px; }
+    th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
+    th { background: #f3f3f3; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Performance Dashboard</h1>
+    <div>
+      <a href="/">Open test page</a>
+      <button onclick="loadDashboard()">Refresh</button>
+    </div>
+  </div>
+
+  <div class="cards">
+    <div class="card"><div class="label">Samples</div><div class="value" id="samples">0</div></div>
+    <div class="card"><div class="label">p75 LCP</div><div class="value" id="p75-lcp">-</div></div>
+    <div class="card"><div class="label">Average CLS</div><div class="value" id="avg-cls">-</div></div>
+    <div class="card"><div class="label">Average INP</div><div class="value" id="avg-inp">-</div></div>
+  </div>
+
+  <div class="chart-wrap">
+    <h2>LCP trend</h2>
+    <canvas id="lcpChart" height="110"></canvas>
+  </div>
+
+  <div class="chart-wrap">
+    <h2>CLS trend</h2>
+    <canvas id="clsChart" height="110"></canvas>
+  </div>
+
+  <div class="chart-wrap">
+    <h2>INP trend</h2>
+    <canvas id="inpChart" height="110"></canvas>
+  </div>
+
+  <h2>Metric summary</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Metric</th>
+        <th>Count</th>
+        <th>Min</th>
+        <th>Average</th>
+        <th>p75</th>
+        <th>Max</th>
+      </tr>
+    </thead>
+    <tbody id="summary-body"></tbody>
+  </table>
+
+  <script>
+    let lcpChart;
+    let clsChart;
+    let inpChart;
+
+    function num(value, digits = 2) {
+      return typeof value === 'number' ? value.toFixed(digits) : '-';
+    }
+
+    function buildChart(existingChart, canvasId, label, values) {
+      if (existingChart) existingChart.destroy();
+      return new Chart(document.getElementById(canvasId), {
+        type: 'line',
+        data: {
+          labels: values.map((_, i) => i + 1),
+          datasets: [{ label, data: values }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: true,
+        }
+      });
+    }
+
+    async function loadDashboard() {
+      const [resultsResponse, summaryResponse] = await Promise.all([
+        fetch('/results'),
+        fetch('/summary')
+      ]);
+
+      const results = await resultsResponse.json();
+      const summary = await summaryResponse.json();
+
+      const lcp = [];
+      const cls = [];
+      const inp = [];
+
+      results.forEach(item => {
+        const metrics = item.metrics || {};
+        if (typeof metrics.lcp === 'number') lcp.push(metrics.lcp);
+        if (typeof metrics.cls === 'number') cls.push(metrics.cls);
+        if (typeof metrics.inp === 'number') inp.push(metrics.inp);
+      });
+
+      document.getElementById('samples').textContent = summary.total_samples || 0;
+      document.getElementById('p75-lcp').textContent = summary.metrics.lcp ? `${num(summary.metrics.lcp.p75)} ms` : '-';
+      document.getElementById('avg-cls').textContent = summary.metrics.cls ? num(summary.metrics.cls.avg, 3) : '-';
+      document.getElementById('avg-inp').textContent = summary.metrics.inp ? `${num(summary.metrics.inp)} ms` : '-';
+
+      lcpChart = buildChart(lcpChart, 'lcpChart', 'LCP (ms)', lcp);
+      clsChart = buildChart(clsChart, 'clsChart', 'CLS', cls);
+      inpChart = buildChart(inpChart, 'inpChart', 'INP (ms)', inp);
+
+      const tbody = document.getElementById('summary-body');
+      tbody.innerHTML = '';
+      Object.entries(summary.metrics).forEach(([metric, values]) => {
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td>${metric}</td>
+          <td>${values.count}</td>
+          <td>${num(values.min, metric === 'cls' ? 3 : 2)}</td>
+          <td>${num(values.avg, metric === 'cls' ? 3 : 2)}</td>
+          <td>${num(values.p75, metric === 'cls' ? 3 : 2)}</td>
+          <td>${num(values.max, metric === 'cls' ? 3 : 2)}</td>
+        `;
+        tbody.appendChild(row);
+      });
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>
